@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>WK 2026 Speelschema</title>
+<style>
+  * { box-sizing: border-box; font-family: 'Arial', sans-serif; }
+  body { background: linear-gradient(135deg, #1a2a4a, #0d1b3a); color: white; margin: 0; padding: 20px; }
+  .header { text-align: center; padding: 20px; background: linear-gradient(90deg,#1a2a4a,#ff6b00); border-radius: 10px; margin-bottom: 20px; }
+  .header h1 { margin: 0; font-size: 36px; }
+  .header h2 { margin: 5px 0; color: #ff6b00; }
+  .status { background: #2a3a5a; padding: 10px; border-radius: 6px; margin-bottom: 15px; text-align: center; font-size: 14px; }
+  .status.success { background: #2a5a2a; }
+  .status.error { background: #5a2a2a; }
+  .status.info { background: #2a4a6a; }
+  .controls { text-align: center; margin-bottom: 20px; }
+  .controls button { background: #ff6b00; color: white; border: none; padding: 12px 24px; margin: 5px; font-size: 15px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+  .controls button:hover { background: #e55a00; }
+  .controls button.secondary { background: #444; }
+  .controls button.green { background: #2a8a2a; }
+  .controls button.purple { background: #6a2a8a; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; }
+  .group { background: #2a3a5a; border-radius: 8px; padding: 12px; }
+  .group-header { background: #ff6b00; color: white; padding: 8px; border-radius: 4px; font-weight: bold; font-size: 18px; text-align: center; margin-bottom: 10px; }
+  .match { display: grid; grid-template-columns: 1fr 30px 10px 30px 1fr; gap: 4px; align-items: center; padding: 5px 0; border-bottom: 1px solid #3a4a6a; font-size: 12px; }
+  .match:last-child { border-bottom: none; }
+  .team { font-weight: 600; }
+  .team.right { text-align: right; }
+  .score { width: 30px; text-align: center; padding: 3px; border: 1px solid #555; border-radius: 3px; background: white; color: #000; font-weight: bold; font-size: 13px; }
+  .score.auto { background: #d4edda; border-color: #28a745; }
+  .date-time { font-size: 10px; color: #aaa; grid-column: 1 / -1; text-align: center; padding-top: 3px; }
+  .standings { margin-top: 10px; background: #1a2a4a; border-radius: 4px; padding: 8px; }
+  .standings table { width: 100%; font-size: 10px; border-collapse: collapse; }
+  .standings th { background: #ff6b00; padding: 3px; text-align: center; }
+  .standings td { padding: 3px; text-align: center; border-bottom: 1px solid #2a3a5a; }
+  .standings td.team-name { text-align: left; font-weight: bold; }
+  .standings tr:nth-child(-n+3) td { background: rgba(0,200,0,0.15); }
+  .nl-highlight { color: #ff6b00; font-weight: bold; }
+  .match.next {
+    background: rgba(255, 40, 40, 0.15);
+    border: 2px solid #ff3333;
+    border-radius: 8px;
+    padding: 10px 5px;
+    margin: 4px -5px;
+    transform: scale(1.03);
+    box-shadow: 0 0 12px rgba(255, 0, 0, 0.3);
+    position: relative;
+  }
+  .match.next::before {
+    content: "⏰ VOLGENDE";
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #ff3333;
+    color: white;
+    font-size: 9px;
+    font-weight: bold;
+    padding: 1px 8px;
+    border-radius: 10px;
+  }
+  .match.next .team { font-size: 14px; }
+  .match.next .score { width: 36px; height: 28px; font-size: 16px; }
+  .match.next .date-time { font-size: 11px; color: #ff9999; font-weight: bold; }
+  @media (max-width: 1200px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="status" class="status info">⏸️ Klik op "Auto-update nu" om uitslagen op te halen</div>
+
+<div class="controls">
+  <button class="green" onclick="fetchResults()">🔄 Auto-update nu</button>
+  <button onclick="toggleAutoUpdate()">⏰ <span id="autoBtnText">Start auto-update (elke 15 min)</span></button>
+  <button onclick="saveAsJPG()">📷 Opslaan als JPG</button>
+  <button class="purple" onclick="exportForTV()">📱 Exporteer voor TV</button>
+  <button class="secondary" onclick="clearAll()">🗑️ Wis alles</button>
+</div>
+
+<div id="capture">
+  <div class="header">
+    <h1>⚽ WK 2026 SPEELSCHEMA</h1>
+    <h2>GROEPSFASE</h2>
+    <p id="lastUpdate">Nog niet bijgewerkt</p>
+  </div>
+  <div class="grid" id="groupsGrid"></div>
+</div>
+
+<script>
+// 🔑 Bepaal automatisch of we op Netlify staan of lokaal
+const isNetlify = location.hostname.includes("netlify");
+const API_URL = isNetlify
+  ? "/.netlify/functions/fetch-wc"
+  : "https://api.football-data.org/v4/competitions/WC/matches";
+const API_KEY = "4ff23883376e4f0ab8d4e0614cd4856f";
+
+const groups = {
+  A: { teams: ["Mexico","Zuid-Afrika","Zuid-Korea","Tsjechië"], matches: [
+    ["Mexico","Zuid-Afrika"],["Zuid-Korea","Tsjechië"],
+    ["Tsjechië","Zuid-Afrika"],["Mexico","Zuid-Korea"],
+    ["Tsjechië","Mexico"],["Zuid-Afrika","Zuid-Korea"]
+  ]},
+  B: { teams: ["Canada","Bosnië en Herzegovina","Qatar","Zwitserland"], matches: [
+    ["Canada","Bosnië en Herzegovina"],["Qatar","Zwitserland"],
+    ["Zwitserland","Bosnië en Herzegovina"],["Canada","Qatar"],
+    ["Zwitserland","Canada"],["Bosnië en Herzegovina","Qatar"]
+  ]},
+  C: { teams: ["Brazilië","Marokko","Haïti","Schotland"], matches: [
+    ["Brazilië","Marokko"],["Haïti","Schotland"],
+    ["Schotland","Marokko"],["Brazilië","Haïti"],
+    ["Schotland","Brazilië"],["Marokko","Haïti"]
+  ]},
+  D: { teams: ["USA","Paraguay","Australië","Turkije"], matches: [
+    ["USA","Paraguay"],["Australië","Turkije"],
+    ["USA","Australië"],["Turkije","Paraguay"],
+    ["Turkije","USA"],["Paraguay","Australië"]
+  ]},
+  E: { teams: ["Duitsland","Curaçao","Ivoorkust","Ecuador"], matches: [
+    ["Duitsland","Curaçao"],["Ivoorkust","Ecuador"],
+    ["Duitsland","Ivoorkust"],["Ecuador","Curaçao"],
+    ["Ecuador","Duitsland"],["Curaçao","Ivoorkust"]
+  ]},
+  F: { teams: ["Nederland","Japan","Zweden","Tunesië"], nl: true, matches: [
+    ["Nederland","Japan"],["Zweden","Tunesië"],
+    ["Nederland","Zweden"],["Tunesië","Japan"],
+    ["Tunesië","Nederland"],["Japan","Zweden"]
+  ]},
+  G: { teams: ["België","Egypte","Iran","Nieuw-Zeeland"], matches: [
+    ["België","Egypte"],["Iran","Nieuw-Zeeland"],
+    ["België","Iran"],["Nieuw-Zeeland","Egypte"],
+    ["Nieuw-Zeeland","België"],["Egypte","Iran"]
+  ]},
+  H: { teams: ["Spanje","Kaapverdië","Saoedi-Arabië","Uruguay"], matches: [
+    ["Spanje","Kaapverdië"],["Saoedi-Arabië","Uruguay"],
+    ["Spanje","Saoedi-Arabië"],["Uruguay","Kaapverdië"],
+    ["Uruguay","Spanje"],["Kaapverdië","Saoedi-Arabië"]
+  ]},
+  I: { teams: ["Frankrijk","Senegal","Irak","Noorwegen"], matches: [
+    ["Frankrijk","Senegal"],["Irak","Noorwegen"],
+    ["Frankrijk","Irak"],["Noorwegen","Senegal"],
+    ["Noorwegen","Frankrijk"],["Senegal","Irak"]
+  ]},
+  J: { teams: ["Argentinië","Algerije","Oostenrijk","Jordanië"], matches: [
+    ["Argentinië","Algerije"],["Oostenrijk","Jordanië"],
+    ["Argentinië","Oostenrijk"],["Jordanië","Algerije"],
+    ["Jordanië","Argentinië"],["Algerije","Oostenrijk"]
+  ]},
+  K: { teams: ["Portugal","DR Congo","Oezbekistan","Colombia"], matches: [
+    ["Portugal","DR Congo"],["Oezbekistan","Colombia"],
+    ["Portugal","Oezbekistan"],["Colombia","DR Congo"],
+    ["Colombia","Portugal"],["DR Congo","Oezbekistan"]
+  ]},
+  L: { teams: ["Engeland","Kroatië","Ghana","Panama"], matches: [
+    ["Engeland","Kroatië"],["Ghana","Panama"],
+    ["Engeland","Ghana"],["Panama","Kroatië"],
+    ["Panama","Engeland"],["Kroatië","Ghana"]
+  ]}
+};
+
+const nameMap = {
+  "Mexico":"Mexico","South Africa":"Zuid-Afrika","South Korea":"Zuid-Korea","Korea Republic":"Zuid-Korea","Czech Republic":"Tsjechië","Czechia":"Tsjechië",
+  "Canada":"Canada","Bosnia and Herzegovina":"Bosnië en Herzegovina","Bosnia-Herzegovina":"Bosnië en Herzegovina","Qatar":"Qatar","Switzerland":"Zwitserland",
+  "Brazil":"Brazilië","Morocco":"Marokko","Haiti":"Haïti","Scotland":"Schotland",
+  "United States":"USA","USA":"USA","Paraguay":"Paraguay","Australia":"Australië","Turkey":"Turkije","Türkiye":"Turkije",
+  "Germany":"Duitsland","Curacao":"Curaçao","Curaçao":"Curaçao","Ivory Coast":"Ivoorkust","Côte d'Ivoire":"Ivoorkust","Ecuador":"Ecuador",
+  "Netherlands":"Nederland","Japan":"Japan","Sweden":"Zweden","Tunisia":"Tunesië",
+  "Belgium":"België","Egypt":"Egypte","Iran":"Iran","New Zealand":"Nieuw-Zeeland",
+  "Spain":"Spanje","Cape Verde":"Kaapverdië","Cape Verde Islands":"Kaapverdië","Cabo Verde":"Kaapverdië","Saudi Arabia":"Saoedi-Arabië","Uruguay":"Uruguay",
+  "France":"Frankrijk","Senegal":"Senegal","Iraq":"Irak","Norway":"Noorwegen",
+  "Argentina":"Argentinië","Algeria":"Algerije","Austria":"Oostenrijk","Jordan":"Jordanië",
+  "Portugal":"Portugal","DR Congo":"DR Congo","Congo DR":"DR Congo","Uzbekistan":"Oezbekistan","Colombia":"Colombia",
+  "England":"Engeland","Croatia":"Kroatië","Ghana":"Ghana","Panama":"Panama"
+};
+
+const STORAGE_KEY = "wk2026_results";
+let results = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+let apiStatuses = {};
+let earliestTimed = null;
+let autoUpdateInterval = null;
+
+function setStatus(msg, type="") {
+  document.getElementById("status").innerHTML = msg;
+  document.getElementById("status").className = "status " + type;
+}
+
+function normalizeName(n) { return nameMap[n] || n; }
+
+function findMatch(home, away) {
+  for (const L of Object.keys(groups)) {
+    const g = groups[L];
+    for (let i=0; i<g.matches.length; i++) {
+      const m = g.matches[i];
+      if ((m[0]===home && m[1]===away) || (m[0]===away && m[1]===home)) {
+        return { key: `${L}_${i}`, swap: m[0]!==home };
+      }
+    }
+  }
+  return null;
+}
+
+function formatDateNL(utcDate) {
+  const d = new Date(utcDate);
+  return d.toLocaleString("nl-NL", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" });
+}
+
+function isNextMatch(key) {
+  if (!apiStatuses[key] || apiStatuses[key] !== "TIMED") return false;
+  if (!earliestTimed) return false;
+  return apiStatuses[key + "_time"] === earliestTimed;
+}
+
+async function fetchResults() {
+  setStatus("🔄 Uitslagen ophalen...", "info");
+  try {
+    let res;
+    if (isNetlify) {
+      // Op Netlify: via serverless function (geen CORS issues)
+      res = await fetch(API_URL);
+    } else {
+      // Lokaal: direct naar API met header
+      res = await fetch(API_URL, { headers: { "X-Auth-Token": API_KEY } });
+    }
+    
+    if (!res.ok) throw new Error("API status " + res.status);
+    const data = await res.json();
+    
+    apiStatuses = {};
+    earliestTimed = null;
+    
+    const timedDates = [];
+    (data.matches || []).forEach(m => {
+      if (m.stage !== "GROUP_STAGE") return;
+      if (m.status === "TIMED" && m.utcDate) timedDates.push(m.utcDate);
+    });
+    if (timedDates.length > 0) { timedDates.sort(); earliestTimed = timedDates[0]; }
+    
+    let updated = 0, totalFinished = 0, totalTimed = 0;
+    (data.matches || []).forEach(m => {
+      if (m.stage !== "GROUP_STAGE") return;
+      const home = normalizeName(m.homeTeam.name);
+      const away = normalizeName(m.awayTeam.name);
+      const found = findMatch(home, away);
+      if (!found) return;
+      const [L, idx] = found.key.split("_");
+      if (groups[L].matches[idx].length < 3) groups[L].matches[idx].push(formatDateNL(m.utcDate));
+      apiStatuses[found.key] = m.status;
+      apiStatuses[found.key + "_time"] = m.utcDate;
+      const score = m.score.fullTime;
+      if (score.home === null || score.away === null) { if (m.status === "TIMED") totalTimed++; return; }
+      totalFinished++;
+      const h = found.swap ? score.away : score.home;
+      const a = found.swap ? score.home : score.away;
+      results[found.key] = { h: h.toString(), a: a.toString(), auto: true };
+      updated++;
+    });
+    
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(results));
+    renderGroups();
+    const now = new Date().toLocaleString("nl-NL");
+    document.getElementById("lastUpdate").textContent = "Laatst bijgewerkt: " + now;
+    let nextInfo = "";
+    if (earliestTimed) {
+      const d = new Date(earliestTimed);
+      nextInfo = ` | 🔴 Eerstvolgende: ${d.toLocaleString("nl-NL",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}`;
+    }
+    const where = isNetlify ? " [Netlify]" : " [Lokaal]";
+    setStatus(`✅ ${updated} uitslagen bijgewerkt (${totalFinished} gespeeld, ${totalTimed} te spelen)${where} — ${now}${nextInfo}`, "success");
+  } catch (e) {
+    setStatus(`❌ Fout: ${e.message}`, "error");
+  }
+}
+
+function toggleAutoUpdate() {
+  const btn = document.getElementById("autoBtnText");
+  if (autoUpdateInterval) {
+    clearInterval(autoUpdateInterval);
+    autoUpdateInterval = null;
+    btn.textContent = "Start auto-update (elke 15 min)";
+  } else {
+    fetchResults();
+    autoUpdateInterval = setInterval(fetchResults, 15*60*1000);
+    btn.textContent = "Stop auto-update";
+  }
+}
+
+function exportForTV() {
+  setStatus("📱 TV-bestand aan het maken...", "info");
+  let tvHTML = `<!DOCTYPE html>
+<html lang="nl">
+<head><meta charset="UTF-8"><title>WK 2026 TV</title>
+<style>
+*{box-sizing:border-box;font-family:Arial,sans-serif}
+body{background:linear-gradient(135deg,#1a2a4a,#0d1b3a);color:white;margin:0;padding:15px}
+.header{text-align:center;padding:15px;background:linear-gradient(90deg,#1a2a4a,#ff6b00);border-radius:10px;margin-bottom:15px}
+.header h1{margin:0;font-size:32px}
+.header h2{margin:5px 0;color:#ff6b00}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.group{background:#2a3a5a;border-radius:8px;padding:10px}
+.group-header{background:#ff6b00;color:white;padding:8px;border-radius:4px;font-weight:bold;font-size:18px;text-align:center;margin-bottom:8px}
+.match{display:grid;grid-template-columns:1fr 30px 10px 30px 1fr;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid #3a4a6a;font-size:12px}
+.match:last-child{border-bottom:none}
+.team{font-weight:600}
+.team.right{text-align:right}
+.score{width:30px;text-align:center;padding:3px;border:1px solid #555;border-radius:3px;background:white;color:#000;font-weight:bold;font-size:13px}
+.score.auto{background:#d4edda;border-color:#28a745}
+.date-time{font-size:9px;color:#aaa;grid-column:1/-1;text-align:center}
+.standings{margin-top:8px;background:#1a2a4a;border-radius:4px;padding:6px}
+.standings table{width:100%;font-size:9px;border-collapse:collapse}
+.standings th{background:#ff6b00;padding:2px;text-align:center}
+.standings td{padding:2px;text-align:center;border-bottom:1px solid #2a3a5a}
+.standings td.tn{text-align:left;font-weight:bold}
+.standings tr:nth-child(-n+3) td{background:rgba(0,200,0,0.15)}
+.nl{color:#ff6b00;font-weight:bold}
+.match.next{background:rgba(255,40,40,0.15);border:2px solid #ff3333;border-radius:8px;padding:10px 5px;margin:4px -5px;transform:scale(1.03);box-shadow:0 0 12px rgba(255,0,0,0.3);position:relative}
+.match.next::before{content:"⏰ VOLGENDE";position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#ff3333;color:white;font-size:9px;font-weight:bold;padding:1px 8px;border-radius:10px}
+.match.next .team{font-size:13px}
+.match.next .score{width:34px;font-size:15px}
+.match.next .date-time{color:#ff9999;font-weight:bold;font-size:10px}
+</style></head><body>
+<div class="header"><h1>⚽ WK 2026 SPEELSCHEMA</h1><h2>GROEPSFASE</h2><p id="updateTime"></p></div>
+<div class="grid" id="grid"></div>
+<script>
+const groups=${JSON.stringify(groups)};
+const results=${JSON.stringify(results)};
+const apiStatuses=${JSON.stringify(apiStatuses)};
+const earliestTimed=${JSON.stringify(earliestTimed)};
+function isNext(k){if(!apiStatuses[k]||apiStatuses[k]!=="TIMED"||!earliestTimed)return false;return apiStatuses[k+"_time"]===earliestTimed}
+function updateStandings(){document.querySelectorAll(".standings").forEach(el=>{const L=el.id.replace("standings_","");const g=groups[L];const s={};g.teams.forEach(t=>s[t]={P:0,W:0,D:0,L:0,GF:0,GA:0,Pts:0});g.matches.forEach((m,i)=>{const r=results[L+"_"+i];if(!r||r.h===""||r.a==="")return;const h=parseInt(r.h),a=parseInt(r.a);s[m[0]].P++;s[m[1]].P++;s[m[0]].GF+=h;s[m[0]].GA+=a;s[m[1]].GF+=a;s[m[1]].GA+=h;if(h>a){s[m[0]].W++;s[m[1]].L++;s[m[0]].Pts+=3}else if(h<a){s[m[1]].W++;s[m[0]].L++;s[m[1]].Pts+=3}else{s[m[0]].D++;s[m[1]].D++;s[m[0]].Pts++;s[m[1]].Pts++}});const sorted=g.teams.slice().sort((a,b)=>{if(s[b].Pts!==s[a].Pts)return s[b].Pts-s[a].Pts;const dA=s[a].GF-s[a].GA,dB=s[b].GF-s[b].GA;if(dB!==dA)return dB-dA;return s[b].GF-s[a].GF});let h2="<table><tr><th>#</th><th style='text-align:left'>Team</th><th>W</th><th>G</th><th>V</th><th>DV</th><th>DT</th><th>P</th></tr>";sorted.forEach((t,i)=>{const nl=t==="Nederland"?"nl":"";h2+=\`<tr><td>\${i+1}</td><td class="tn \${nl}">\${t}</td><td>\${s[t].W}</td><td>\${s[t].D}</td><td>\${s[t].L}</td><td>\${s[t].GF}</td><td>\${s[t].GA}</td><td><b>\${s[t].Pts}</b></td></tr>\`});el.innerHTML=h2+"</table>"})}
+document.getElementById("updateTime").textContent="Bijgewerkt: "+new Date().toLocaleString("nl-NL");
+const grid=document.getElementById("grid");
+Object.keys(groups).forEach(L=>{const g=groups[L];let h=\`<div class="group"><div class="group-header">Groep \${L}</div>\`;g.matches.forEach((m,i)=>{const key=L+"_"+i;const r=results[key]||{h:"",a:"",auto:false};const ac=r.auto?"auto":"";const n1=m[0]==="Nederland"?"nl":"";const n2=m[1]==="Nederland"?"nl":"";const nc=isNext(key)?"next":"";const dt=m[2]||"";h+=\`<div class="match \${nc}"><span class="team \${n1}">\${m[0]}</span><span class="score \${ac}">\${r.h}</span><span>-</span><span class="score \${ac}">\${r.a}</span><span class="team right \${n2}">\${m[1]}</span><span class="date-time">\${dt}</span></div>\`});h+="<div class='standings' id='standings_"+L+"'></div></div>";grid.innerHTML+=h});
+updateStandings();
+<\/script></body></html>`;
+
+  const blob = new Blob([tvHTML], { type: "text/html" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = `WK2026_TV_${new Date().toISOString().split("T")[0]}.html`;
+  link.href = url;
+  link.click();
+  URL.revokeObjectURL(url);
+  setStatus(`✅ TV-bestand gedownload!`, "success");
+}
+
+function renderGroups() {
+  const grid = document.getElementById("groupsGrid");
+  grid.innerHTML = "";
+  Object.keys(groups).forEach(letter => {
+    const g = groups[letter];
+    const div = document.createElement("div");
+    div.className = "group";
+    let html = `<div class="group-header">Groep ${letter}</div>`;
+    g.matches.forEach((m, idx) => {
+      const key = `${letter}_${idx}`;
+      const r = results[key] || {h:"",a:"",auto:false};
+      const autoClass = r.auto ? "auto" : "";
+      const nl1 = m[0]==="Nederland" ? "nl-highlight" : "";
+      const nl2 = m[1]==="Nederland" ? "nl-highlight" : "";
+      const dt = m[2] || "";
+      const nextClass = isNextMatch(key) ? "next" : "";
+      html += `<div class="match ${nextClass}">
+        <span class="team ${nl1}">${m[0]}</span>
+        <input type="number" min="0" class="score ${autoClass}" data-key="${key}" data-side="h" value="${r.h}">
+        <span>-</span>
+        <input type="number" min="0" class="score ${autoClass}" data-key="${key}" data-side="a" value="${r.a}">
+        <span class="team right ${nl2}">${m[1]}</span>
+        <span class="date-time">${dt}</span>
+      </div>`;
+    });
+    html += `<div class="standings" id="standings_${letter}"></div>`;
+    div.innerHTML = html;
+    grid.appendChild(div);
+  });
+  document.querySelectorAll(".score").forEach(inp => {
+    inp.addEventListener("input", e => {
+      const k = e.target.dataset.key, s = e.target.dataset.side;
+      if (!results[k]) results[k] = {h:"",a:"",auto:false};
+      results[k][s] = e.target.value;
+      results[k].auto = false;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(results));
+      updateStandings();
+    });
+  });
+  updateStandings();
+}
+
+function updateStandings() {
+  Object.keys(groups).forEach(letter => {
+    const g = groups[letter];
+    const stats = {};
+    g.teams.forEach(t => stats[t] = {P:0,W:0,D:0,L:0,GF:0,GA:0,Pts:0});
+    g.matches.forEach((m, idx) => {
+      const r = results[`${letter}_${idx}`];
+      if (!r || r.h==="" || r.a==="") return;
+      const h = parseInt(r.h), a = parseInt(r.a);
+      stats[m[0]].P++; stats[m[1]].P++;
+      stats[m[0]].GF += h; stats[m[0]].GA += a;
+      stats[m[1]].GF += a; stats[m[1]].GA += h;
+      if (h>a) { stats[m[0]].W++; stats[m[1]].L++; stats[m[0]].Pts+=3; }
+      else if (h<a) { stats[m[1]].W++; stats[m[0]].L++; stats[m[1]].Pts+=3; }
+      else { stats[m[0]].D++; stats[m[1]].D++; stats[m[0]].Pts++; stats[m[1]].Pts++; }
+    });
+    const sorted = g.teams.slice().sort((a,b) => {
+      if (stats[b].Pts !== stats[a].Pts) return stats[b].Pts - stats[a].Pts;
+      const dA = stats[a].GF-stats[a].GA, dB = stats[b].GF-stats[b].GA;
+      if (dB !== dA) return dB - dA;
+      return stats[b].GF - stats[a].GF;
+    });
+    let html = `<table><tr><th>#</th><th style="text-align:left">Team</th><th>W</th><th>G</th><th>V</th><th>DV</th><th>DT</th><th>P</th></tr>`;
+    sorted.forEach((t,i) => {
+      const nl = t==="Nederland" ? "nl-highlight" : "";
+      html += `<tr><td>${i+1}</td><td class="team-name ${nl}">${t}</td><td>${stats[t].W}</td><td>${stats[t].D}</td><td>${stats[t].L}</td><td>${stats[t].GF}</td><td>${stats[t].GA}</td><td><b>${stats[t].Pts}</b></td></tr>`;
+    });
+    html += `</table>`;
+    document.getElementById(`standings_${letter}`).innerHTML = html;
+  });
+}
+
+function saveAsJPG() {
+  html2canvas(document.getElementById("capture"), {backgroundColor:"#0d1b3a", scale:2}).then(canvas => {
+    const link = document.createElement("a");
+    link.download = `WK2026_${new Date().toISOString().split("T")[0]}.jpg`;
+    link.href = canvas.toDataURL("image/jpeg", 0.95);
+    link.click();
+  });
+}
+
+function clearAll() {
+  if (confirm("Wis alle uitslagen?")) {
+    results = {};
+    apiStatuses = {};
+    earliestTimed = null;
+    localStorage.removeItem(STORAGE_KEY);
+    renderGroups();
+  }
+}
+
+renderGroups();
+fetchResults();
+</script>
+</body>
+</html>
