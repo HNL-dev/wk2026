@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>WK 2026 Knockout Rounds</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+*{box-sizing:border-box;font-family:'Arial',sans-serif;margin:0;padding:0}
+body{background:linear-gradient(135deg,#1a2a4a,#0d1b3a);color:white;padding:20px;min-height:100vh}
+.header{text-align:center;padding:20px;background:linear-gradient(90deg,#1a2a4a,#ff6b00);border-radius:10px;margin-bottom:20px}
+.header h1{font-size:36px}.header h2{color:#ff6b00;margin:5px 0}
+.status{background:#2a3a5a;padding:10px;border-radius:6px;margin-bottom:15px;text-align:center;font-size:14px}
+.status.success{background:#2a5a2a}.status.error{background:#5a2a2a}.status.info{background:#2a4a6a}
+.controls{text-align:center;margin-bottom:20px}
+.controls button{background:#ff6b00;color:white;border:none;padding:12px 24px;margin:5px;font-size:15px;border-radius:6px;cursor:pointer;font-weight:bold}
+.controls button:hover{background:#e55a00}
+.controls button.secondary{background:#444}.controls button.green{background:#2a8a2a}.controls button.purple{background:#6a2a8a}
+.controls a{color:#ff6b00;text-decoration:none;margin:0 10px;font-size:14px}
+
+/* Bracket */
+.bracket-scroll{overflow-x:auto;padding:10px 0}
+.bracket{display:flex;min-width:1200px;padding:10px}
+.round{flex:1;display:flex;flex-direction:column;justify-content:space-around;padding:0 8px;min-width:200px}
+.round-title{background:#ff6b00;color:white;padding:8px;border-radius:4px;font-weight:bold;font-size:14px;text-align:center;margin-bottom:10px;white-space:nowrap}
+.match-card{background:#2a3a5a;border-radius:6px;padding:8px;margin:3px 0;font-size:11px;border:1px solid #3a4a6a;min-height:55px;display:flex;flex-direction:column;justify-content:center}
+.match-card.next{background:rgba(255,40,40,0.15);border:2px solid #ff3333;box-shadow:0 0 12px rgba(255,0,0,0.3);position:relative;transform:scale(1.05)}
+.match-card.next::after{content:"⏰";position:absolute;top:-8px;right:-8px;background:#ff3333;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:10px}
+.match-card.done{border-color:#28a745}
+.team-row{display:flex;justify-content:space-between;align-items:center;padding:2px 0}
+.team-row .name{font-weight:600;flex:1;font-size:11px}
+.team-row .name.right{text-align:right}
+.team-row .score{width:22px;text-align:center;font-weight:bold;font-size:12px;background:white;color:#000;border-radius:3px;padding:1px;margin:0 3px}
+.team-row .score.auto{background:#d4edda;border:1px solid #28a745}
+.team-row .score.empty{background:#555;color:#555;border:1px solid #666}
+.match-date{font-size:9px;color:#aaa;text-align:center;margin-top:2px}
+.winner-badge{color:#28a745;font-weight:bold;font-size:10px}
+
+/* Third place */
+.third-place{text-align:center;margin-top:30px}
+.third-place .match-card{max-width:400px;margin:0 auto;min-height:70px;font-size:13px}
+.third-place .team-row .name{font-size:13px}
+.third-place .team-row .score{width:28px;font-size:14px}
+
+/* Final */
+.final-section{text-align:center;margin-top:30px}
+.final-section .round-title{font-size:20px;background:linear-gradient(90deg,#ff6b00,#ffd700);padding:12px}
+.final-section .match-card{max-width:500px;margin:0 auto;min-height:80px;font-size:15px;border:2px solid #ffd700;background:linear-gradient(135deg,#2a3a5a,#3a4a6a)}
+.final-section .team-row .name{font-size:15px}
+.final-section .team-row .score{width:32px;font-size:18px}
+
+/* Info */
+.info-bar{background:#2a3a5a;border-radius:6px;padding:12px;margin-top:20px;font-size:12px;text-align:center}
+.info-bar strong{color:#ff6b00}
+
+.nl{color:#ff6b00;font-weight:bold}
+
+/* Responsive */
+@media(max-width:768px){.bracket{min-width:1200px}.header h1{font-size:24px}}
+</style>
+</head>
+<body>
+
+<div id="status" class="status info">⏸️ Klik op "Auto-update nu" om knockout data op te halen</div>
+
+<div class="controls">
+  <button class="green" onclick="fetchResults()">🔄 Auto-update nu</button>
+  <button onclick="toggleAutoUpdate()">⏰ <span id="autoBtnText">Start auto-update (elke 15 min)</span></button>
+  <button onclick="saveAsJPG()">📷 JPG</button>
+  <button class="purple" onclick="exportForTV()">📱 TV</button>
+  <button class="secondary" onclick="clearAll()">🗑️ Wis</button>
+  <br>
+  <a href="index.html">← Terug naar Groepsfase</a>
+</div>
+
+<div id="capture">
+  <div class="header">
+    <h1>🏆 WK 2026 KNOCKOUT ROUNDS</h1>
+    <h2>LAATSTE 32 → FINALE</h2>
+    <p id="lastUpdate">Nog niet bijgewerkt</p>
+  </div>
+  <div class="bracket-scroll"><div class="bracket" id="bracket"></div></div>
+  <div class="third-place" id="thirdPlace"></div>
+  <div class="final-section" id="finalSection"></div>
+  <div class="info-bar" id="infoBar"></div>
+</div>
+
+<script>
+const API_KEY = "4ff23883376e4f0ab8d4e0614cd4856f";
+const isNetlify = location.hostname.includes("netlify");
+const API_URL = isNetlify ? "/.netlify/functions/fetch-wc" : "https://api.football-data.org/v4/competitions/WC/matches";
+const PROXIES = [
+  url => `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+  url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
+];
+
+const rounds = [
+  { name: "LAATSTE 32", stage: "LAST_32", count: 16 },
+  { name: "LAATSTE 16", stage: "LAST_16", count: 8 },
+  { name: "KWARTFINALE", stage: "QUARTER_FINALS", count: 4 },
+  { name: "HALVE FINALE", stage: "SEMI_FINALS", count: 2 },
+  { name: "🏆 FINALE", stage: "FINAL", count: 1 }
+];
+
+const nameMap = {
+  "Mexico":"Mexico","South Africa":"Zuid-Afrika","South Korea":"Zuid-Korea","Korea Republic":"Zuid-Korea",
+  "Czech Republic":"Tsjechië","Czechia":"Tsjechië","Canada":"Canada",
+  "Bosnia and Herzegovina":"Bosnië en Herzegovina","Bosnia-Herzegovina":"Bosnië en Herzegovina",
+  "Qatar":"Qatar","Switzerland":"Zwitserland","Brazil":"Brazilië","Morocco":"Marokko",
+  "Haiti":"Haïti","Scotland":"Schotland","United States":"USA","Paraguay":"Paraguay",
+  "Australia":"Australië","Turkey":"Turkije","Türkiye":"Turkije","Germany":"Duitsland",
+  "Curacao":"Curaçao","Curaçao":"Curaçao","Ivory Coast":"Ivoorkust","Côte d'Ivoire":"Ivoorkust",
+  "Ecuador":"Ecuador","Netherlands":"Nederland","Japan":"Japan","Sweden":"Zweden",
+  "Tunisia":"Tunesië","Belgium":"België","Egypt":"Egypte","Iran":"Iran",
+  "New Zealand":"Nieuw-Zeeland","Spain":"Spanje","Cape Verde":"Kaapverdië",
+  "Cape Verde Islands":"Kaapverdië","Saudi Arabia":"Saoedi-Arabië","Uruguay":"Uruguay",
+  "France":"Frankrijk","Senegal":"Senegal","Iraq":"Irak","Norway":"Noorwegen",
+  "Argentina":"Argentinië","Algeria":"Algerije","Austria":"Oostenrijk","Jordan":"Jordanië",
+  "Portugal":"Portugal","DR Congo":"DR Congo","Congo DR":"DR Congo",
+  "Uzbekistan":"Oezbekistan","Colombia":"Colombia","England":"Engeland",
+  "Croatia":"Kroatië","Ghana":"Ghana","Panama":"Panama"
+};
+
+let knockoutMatches = {};  // "LAST_32_0" → {home, away, score, status, utcDate}
+let earliestTimed = null;
+let autoUpdateInterval = null;
+
+function setStatus(msg, type="") {
+  document.getElementById("status").innerHTML = msg;
+  document.getElementById("status").className = "status " + type;
+}
+
+function normalizeName(n) { return nameMap[n] || n; }
+
+function formatDateNL(utcDate) {
+  if (!utcDate) return "";
+  return new Date(utcDate).toLocaleString("nl-NL", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+}
+
+function isNextMatch(key) {
+  const m = knockoutMatches[key];
+  if (!m || m.status !== "TIMED" || !earliestTimed) return false;
+  return m.utcDate === earliestTimed;
+}
+
+async function tryFetch() {
+  try {
+    if (isNetlify) {
+      const res = await fetch(API_URL);
+      if (res.ok) return await res.json();
+    } else {
+      const res = await fetch(API_URL, { headers: { "X-Auth-Token": API_KEY } });
+      if (res.ok) return await res.json();
+    }
+  } catch(e) {}
+  if (!isNetlify) {
+    for (const proxy of PROXIES) {
+      try {
+        const url = proxy(API_URL);
+        const res = await fetch(url, { headers: { "X-Auth-Token": API_KEY } });
+        if (res.ok) return await res.json();
+      } catch(e) {}
+    }
+  }
+  throw new Error("Alle methoden gefaald");
+}
+
+async function fetchResults() {
+  setStatus("🔄 Knockout data ophalen...", "info");
+  try {
+    const data = await tryFetch();
+    knockoutMatches = {};
+    earliestTimed = null;
+    const timedDates = [];
+
+    (data.matches || []).forEach(m => {
+      if (m.stage === "GROUP_STAGE") return;
+      const stage = m.stage;
+      const round = rounds.find(r => r.stage === stage);
+      if (!round) return;
+
+      // Bepaal index op basis van match volgorde in deze ronde
+      const existingCount = Object.keys(knockoutMatches).filter(k => k.startsWith(stage)).length;
+      const key = `${stage}_${existingCount}`;
+
+      const home = m.homeTeam && m.homeTeam.name ? normalizeName(m.homeTeam.name) : null;
+      const away = m.awayTeam && m.awayTeam.name ? normalizeName(m.awayTeam.name) : null;
+      const score = m.score.fullTime;
+      const finished = score.home !== null && score.away !== null;
+
+      knockoutMatches[key] = {
+        home, away,
+        homeScore: finished ? score.home : null,
+        awayScore: finished ? score.away : null,
+        status: m.status,
+        utcDate: m.utcDate,
+        stage,
+        winner: finished ? (score.home > score.away ? "home" : score.away > score.home ? "away" : "draw") : null
+      };
+
+      if (m.status === "TIMED" && m.utcDate) timedDates.push(m.utcDate);
+    });
+
+    if (timedDates.length > 0) {
+      timedDates.sort();
+      earliestTimed = timedDates[0];
+    }
+
+    renderBracket();
+
+    const finishedCount = Object.values(knockoutMatches).filter(m => m.status === "FINISHED").length;
+    const totalCount = Object.keys(knockoutMatches).length;
+    const now = new Date().toLocaleString("nl-NL");
+    document.getElementById("lastUpdate").textContent = "Laatst bijgewerkt: " + now;
+    setStatus(`✅ ${finishedCount}/${totalCount} knockout wedstrijden afgerond — ${now}`, "success");
+  } catch(e) {
+    setStatus(`❌ Fout: ${e.message}`, "error");
+  }
+}
+
+function toggleAutoUpdate() {
+  const btn = document.getElementById("autoBtnText");
+  if (autoUpdateInterval) {
+    clearInterval(autoUpdateInterval);
+    autoUpdateInterval = null;
+    btn.textContent = "Start auto-update (elke 15 min)";
+  } else {
+    fetchResults();
+    autoUpdateInterval = setInterval(fetchResults, 15*60*1000);
+    btn.textContent = "Stop auto-update";
+  }
+}
+
+function getMatchCard(key) {
+  const m = knockoutMatches[key];
+  const next = isNextMatch(key);
+  const cls = next ? "match-card next" : (m && m.status === "FINISHED" ? "match-card done" : "match-card");
+
+  const homeName = m && m.home ? m.home : "TBD";
+  const awayName = m && m.away ? m.away : "TBD";
+  const homeScore = m && m.homeScore !== null ? m.homeScore : "";
+  const awayScore = m && m.awayScore !== null ? m.awayScore : "";
+  const autoClass = m && m.status === "FINISHED" ? "auto" : "empty";
+  const date = m ? formatDateNL(m.utcDate) : "";
+  const nl1 = homeName === "Nederland" ? "nl" : "";
+  const nl2 = awayName === "Nederland" ? "nl" : "";
+  const homeWin = m && m.winner === "home" ? "winner-badge" : "";
+  const awayWin = m && m.winner === "away" ? "winner-badge" : "";
+
+  return `<div class="${cls}">
+    <div class="team-row">
+      <span class="name ${nl1} ${homeWin}">${homeWin ? "✅ " : ""}${homeName}</span>
+      <span class="score ${autoClass}">${homeScore}</span>
+    </div>
+    <div class="team-row">
+      <span class="name right ${nl2} ${awayWin}">${awayName}${awayWin ? " ✅" : ""}</span>
+      <span class="score ${autoClass}">${awayScore}</span>
+    </div>
+    <div class="match-date">${date}</div>
+  </div>`;
+}
+
+function renderBracket() {
+  const bracket = document.getElementById("bracket");
+  bracket.innerHTML = "";
+
+  // Eerste 4 rondes in het bracket (LAST_32 t/m SEMI_FINALS)
+  const bracketRounds = rounds.filter(r => r.stage !== "FINAL");
+
+  bracketRounds.forEach(round => {
+    const div = document.createElement("div");
+    div.className = "round";
+    let html = `<div class="round-title">${round.name}</div>`;
+
+    for (let i = 0; i < round.count; i++) {
+      const key = `${round.stage}_${i}`;
+      html += getMatchCard(key);
+    }
+
+    div.innerHTML = html;
+    bracket.appendChild(div);
+  });
+
+  // Derde plaats
+  renderThirdPlace();
+
+  // Finale
+  renderFinal();
+
+  // Info
+  renderInfo();
+}
+
+function renderThirdPlace() {
+  const el = document.getElementById("thirdPlace");
+  const m = knockoutMatches["THIRD_PLACE_0"];
+  if (!m) { el.innerHTML = ""; return; }
+
+  const next = isNextMatch("THIRD_PLACE_0");
+  const cls = next ? "match-card next" : (m.status === "FINISHED" ? "match-card done" : "match-card");
+  const homeName = m.home || "TBD";
+  const awayName = m.away || "TBD";
+  const homeScore = m.homeScore !== null ? m.homeScore : "";
+  const awayScore = m.awayScore !== null ? m.awayScore : "";
+  const autoClass = m.status === "FINISHED" ? "auto" : "empty";
+
+  el.innerHTML = `
+    <div class="round-title" style="display:inline-block;background:#cd7f32">🥉 DERDE PLAATS</div>
+    <div class="${cls}" style="max-width:400px;margin:10px auto">
+      <div class="team-row"><span class="name">${homeName}</span><span class="score ${autoClass}">${homeScore}</span></div>
+      <div class="team-row"><span class="name right">${awayName}</span><span class="score ${autoClass}">${awayScore}</span></div>
+      <div class="match-date">${formatDateNL(m.utcDate)}</div>
+    </div>`;
+}
+
+function renderFinal() {
+  const el = document.getElementById("finalSection");
+  const m = knockoutMatches["FINAL_0"];
+  if (!m) { el.innerHTML = ""; return; }
+
+  const next = isNextMatch("FINAL_0");
+  const cls = next ? "match-card next" : (m.status === "FINISHED" ? "match-card done" : "match-card");
+  const homeName = m.home || "TBD";
+  const awayName = m.away || "TBD";
+  const homeScore = m.homeScore !== null ? m.homeScore : "";
+  const awayScore = m.awayScore !== null ? m.awayScore : "";
+  const autoClass = m.status === "FINISHED" ? "auto" : "empty";
+  const nl1 = homeName === "Nederland" ? "nl" : "";
+  const nl2 = awayName === "Nederland" ? "nl" : "";
+
+  let champion = "";
+  if (m.status === "FINISHED" && m.winner) {
+    const champ = m.winner === "home" ? homeName : awayName;
+    champion = `<div style="margin-top:10px;font-size:20px">🏆 <strong>${champ}</strong> is Wereldkampioen! 🎉</div>`;
+  }
+
+  el.innerHTML = `
+    <div class="round-title" style="display:inline-block;background:linear-gradient(90deg,#ff6b00,#ffd700);padding:12px 30px;font-size:18px">🏆 WK 2026 FINALE</div>
+    <div class="${cls}" style="max-width:500px;margin:15px auto;min-height:80px;border:2px solid #ffd700;background:linear-gradient(135deg,#2a3a5a,#3a4a6a)">
+      <div class="team-row"><span class="name ${nl1}" style="font-size:15px">${homeName}</span><span class="score ${autoClass}" style="width:32px;font-size:18px">${homeScore}</span></div>
+      <div class="team-row"><span class="name right ${nl2}" style="font-size:15px">${awayName}</span><span class="score ${autoClass}" style="width:32px;font-size:18px">${awayScore}</span></div>
+      <div class="match-date">${formatDateNL(m.utcDate)}</div>
+    </div>
+    ${champion}`;
+}
+
+function renderInfo() {
+  const el = document.getElementById("infoBar");
+  const total = Object.keys(knockoutMatches).length;
+  const finished = Object.values(knockoutMatches).filter(m => m.status === "FINISHED").length;
+  const upcoming = Object.values(knockoutMatches).filter(m => m.status === "TIMED").length;
+
+  // Lees groepsfase resultaten
+  let groupInfo = "";
+  try {
+    const groupResults = JSON.parse(localStorage.getItem("wk2026_results") || "{}");
+    const filled = Object.values(groupResults).filter(r => r.h !== "" && r.a !== "").length;
+    groupInfo = `<br>📊 Groepsfase: ${filled}/72 wedstrijden ingevuld`;
+  } catch(e) {}
+
+  el.innerHTML = `📋 Knockout: <strong>${finished}</strong> gespeeld | <strong>${upcoming}</strong> te spelen | <strong>${total}</strong> totaal${groupInfo}<br>
+  <span style="font-size:10px;color:#888">💡 Groene score = automatisch | Rood kader = eerstvolgende wedstrijd | ✅ = winnaar</span>`;
+}
+
+function saveAsJPG() {
+  html2canvas(document.getElementById("capture"), {backgroundColor:"#0d1b3a", scale:2}).then(canvas => {
+    const link = document.createElement("a");
+    link.download = `WK2026_Knockout_${new Date().toISOString().split("T")[0]}.jpg`;
+    link.href = canvas.toDataURL("image/jpeg", 0.95);
+    link.click();
+  });
+}
+
+function exportForTV() {
+  const captureHTML = document.getElementById("capture").innerHTML;
+  const tvHTML = `<!DOCTYPE html>
+<html lang="nl">
+<head><meta charset="UTF-8"><title>WK 2026 Knockout TV</title>
+<style>
+*{box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}
+body{background:linear-gradient(135deg,#1a2a4a,#0d1b3a);color:white;padding:15px}
+.header{text-align:center;padding:15px;background:linear-gradient(90deg,#1a2a4a,#ff6b00);border-radius:10px;margin-bottom:15px}
+.header h1{font-size:28px}.header h2{color:#ff6b00}
+.bracket-scroll{overflow-x:auto}
+.bracket{display:flex;min-width:1100px;padding:5px}
+.round{flex:1;display:flex;flex-direction:column;justify-content:space-around;padding:0 5px}
+.round-title{background:#ff6b00;padding:6px;border-radius:4px;font-weight:bold;font-size:13px;text-align:center;margin-bottom:8px}
+.match-card{background:#2a3a5a;border-radius:6px;padding:6px;margin:2px 0;font-size:10px;border:1px solid #3a4a6a;min-height:45px}
+.match-card.next{background:rgba(255,40,40,0.15);border:2px solid #ff3333}
+.match-card.done{border-color:#28a745}
+.team-row{display:flex;justify-content:space-between;padding:1px 0}
+.team-row .name{font-weight:600;flex:1;font-size:10px}.team-row .name.right{text-align:right}
+.team-row .score{width:18px;text-align:center;font-weight:bold;background:white;color:#000;border-radius:2px;font-size:10px;margin:0 2px}
+.team-row .score.auto{background:#d4edda}
+.team-row .score.empty{background:#555;color:#555}
+.match-date{font-size:8px;color:#aaa;text-align:center}
+.nl{color:#ff6b00;font-weight:bold}
+.info-bar{background:#2a3a5a;border-radius:6px;padding:10px;margin-top:15px;font-size:11px;text-align:center}
+</style></head><body>
+<div id="tvContent">${captureHTML}</div>
+<script>
+document.querySelectorAll(".score").forEach(s => {
+  if(s.textContent.trim()==="") { s.className="score empty"; }
+});
+document.querySelectorAll(".team-row .name").forEach(n => {
+  if(n.textContent.includes("TBD")) n.style.color="#666";
+});
+<\/script></body></html>`;
+
+  const blob = new Blob([tvHTML], { type: "text/html" });
+  const link = document.createElement("a");
+  link.download = `WK2026_Knockout_TV_${new Date().toISOString().split("T")[0]}.html`;
+  link.href = URL.createObjectURL(blob);
+  link.click();
+  setStatus("✅ TV-bestand gedownload!", "success");
+}
+
+function clearAll() {
+  if (confirm("Weet je zeker...?")) {
+    knockoutMatches = {};
+    earliestTimed = null;
+    renderBracket();
+  }
+}
+
+// Start
+fetchResults();
+</script>
+</body>
+</html>
